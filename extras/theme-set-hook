@@ -44,8 +44,6 @@ restore_hyprland() {
   tmp=$(mktemp "$CURRENT/.hyprland.lua.XXXXXX") || return 1
   if cp "$base" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$target"; then
     rm -f "$base"
-    rmdir "$STATE_ROOT/$SLUG" 2>/dev/null || true
-    rmdir "$STATE_ROOT" 2>/dev/null || true
     hyprland_changed=1
   else
     rm -f "$tmp"
@@ -160,9 +158,32 @@ notify_zen() {
   fi
 }
 
+# Record that this theme's extras are in use. uninstall.sh checks these
+# markers so the shared hook stays while another theme still relies on it and
+# is removed once the last theme's extras are uninstalled.
+mark_applied() {
+  [[ -n $SLUG ]] || return 0
+  local has=0
+  if [[ -f $CURRENT/extras/hyprland.lua && ! -L $CURRENT/extras/hyprland.lua ]] &&
+    grep -qF -- "-- $HOOK_MARKER: " "$CURRENT/extras/hyprland.lua"; then
+    has=1
+  fi
+  if [[ -f $CURRENT/zen/zen-userChrome.css && ! -L $CURRENT/zen/zen-userChrome.css ]]; then
+    has=1
+  fi
+  (( has )) || return 0
+  mkdir -p "$STATE_ROOT/$SLUG" 2>/dev/null || true
+  : >"$STATE_ROOT/$SLUG/applied" 2>/dev/null || true
+}
+
 if (( RESTORE )); then
   restore_hyprland || true
   restore_zen || true
+  if [[ -n $SLUG ]]; then
+    rm -f "$STATE_ROOT/$SLUG/applied" 2>/dev/null || true
+    rmdir "$STATE_ROOT/$SLUG" 2>/dev/null || true
+    rmdir "$STATE_ROOT" 2>/dev/null || true
+  fi
 else
   apply_hyprland || true
   if [[ -f $CURRENT/zen/zen-userChrome.css && ! -L $CURRENT/zen/zen-userChrome.css ]]; then
@@ -170,6 +191,7 @@ else
   else
     restore_zen || true
   fi
+  mark_applied
 fi
 
 if (( hyprland_changed )); then

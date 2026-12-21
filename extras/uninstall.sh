@@ -12,16 +12,18 @@ THEMES_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/themes"
 ACTIVE=$(cat "$STATE_HOME/omarchy/current/theme.name" 2>/dev/null || true)
 
 # If this theme is active, undo its Hyprland module and Zen profile changes now.
-if [[ $ACTIVE == "$SLUG" && -x $HOOK_DEST ]]; then
-  bash "$HOOK_DEST" --restore || true
+if [[ $ACTIVE == "$SLUG" ]]; then
+  bash "$THEME_DIR/extras/theme-set-hook" --restore || true
 fi
 
-# The hook is shared by any installed theme that ships extras. Keep it when
-# another one is still installed; remove it otherwise.
+# The hook is shared by any installed theme whose extras are in use. Keep it
+# while another one still needs it; remove it otherwise.
 keep_hook=0
 for dir in "$THEMES_DIR"/*; do
   [[ -d $dir && $dir != "$THEME_DIR" ]] || continue
-  if [[ -f $dir/zen/zen-userChrome.css || -f $dir/extras/hyprland.lua ]]; then
+  name=$(basename -- "$dir")
+  if [[ -f $STATE_HOME/omarchy-theme-extras/$name/applied ]] &&
+    [[ -f $dir/zen/zen-userChrome.css || -f $dir/extras/hyprland.lua ]]; then
     keep_hook=1
     break
   fi
@@ -29,16 +31,13 @@ done
 
 if (( keep_hook )); then
   echo "Kept shared theme-set hook: another installed theme still uses it."
-  # If another theme is active, make sure its extras are what is on screen.
-  if [[ -n $ACTIVE && $ACTIVE != "$SLUG" && -x $HOOK_DEST ]]; then
-    bash "$HOOK_DEST" "$ACTIVE" || true
-  fi
 else
   rm -f "$HOOK_DEST"
   echo "Removed theme-set hook."
 fi
 
 rm -rf "$STATE_HOME/omarchy-theme-extras/$SLUG" 2>/dev/null || true
+rmdir "$STATE_HOME/omarchy-theme-extras" 2>/dev/null || true
 
 echo
 echo "Tahoe extras uninstalled."
