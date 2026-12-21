@@ -1,0 +1,79 @@
+/* omarchy-zen-theme: tahoe */
+/* Zen Browser look for the Tahoe Omarchy theme.
+ * Installed into chrome/userChrome.css by the theme extras hook.
+ * Zen writes each workspace gradient as inline styles on these elements, so
+ * the overrides below use !important to win over them. */
+
+:root,
+#zen-browser-background,
+#zen-toolbar-background {
+  --zen-main-browser-background: #1c1c1e !important;
+  --zen-main-browser-background-old: #1c1c1e !important;
+  --zen-main-browser-background-toolbar: #1c1c1e !important;
+  --zen-main-browser-background-toolbar-old: #1c1c1e !important;
+  --zen-background-opacity: 1 !important;
+  --zen-grainy-background-opacity: 0 !important;
+}
+
+/* macOS-style graphite gradient: lighter top, deep charcoal bottom. */
+#zen-browser-background {
+  --zen-main-browser-background: linear-gradient(170deg, #2c2c2e 0%, #1c1c1e 46%, #141416 100%) !important;
+}
+
+#zen-toolbar-background {
+  --zen-main-browser-background-toolbar: linear-gradient(170deg, #2c2c2e 0%, #1c1c1e 55%, #141416 100%) !important;
+}
+
+:root,
+zen-workspace {
+  --zen-primary-color: #0a84ff !important;
+  --zen-branding-bg: #1c1c1e !important;
+  --zen-branding-bg-reverse: #f5f5f7 !important;
+  --zen-colors-primary: #2c2c2e !important;
+  --zen-colors-secondary: #0058d0 !important;
+  --zen-colors-tertiary: #141416 !important;
+  --zen-colors-border: rgba(255, 255, 255, 0.16) !important;
+  --zen-themed-toolbar-bg-transparent: #1c1c1e !important;
+  --zen-urlbar-background: #2c2c2e !important;
+  --zen-colors-input-bg: #141416 !important;
+  --zen-input-border-color: rgba(255, 255, 255, 0.22) !important;
+  --zen-dialog-background: #141416 !important;
+  --zen-in-content-dialog-background: #141416 !important;
+  --toolbox-textcolor: #f5f5f7 !important;
+  --toolbar-color: #f5f5f7 !important;
+  --toolbar-color-scheme: dark !important;
+  --tab-selected-color-scheme: dark !important;
+}
+
+/* At startup Zen can resolve text variables before the scheme settles. */
+#navigator-toolbox,
+#titlebar,
+#zen-appcontent-navbar-container,
+#urlbar-input,
+.tabbrowser-tab .tab-label {
+  color: #f5f5f7 !important;
+}
+
+/* Pin Zen's light/dark choice to the theme; web content keeps its own. */
+:root,
+:root panel,
+:root menupopup,
+#browser,
+zen-workspace,
+.zen-browser-generic-background,
+#urlbar[breakout-extend],
+#zen-toast-container {
+  color-scheme: dark !important;
+}
+
+/* Hairline edge on the sidebar, like the theme's window borders. */
+#navigator-toolbox {
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Blue focus ring on the address bar, matching Tahoe's controls. */
+#urlbar[breakout-extend] > #urlbar-background,
+#urlbar:focus-within > #urlbar-background {
+  outline: 1px solid rgba(10, 132, 255, 0.7) !important;
+  outline-offset: -1px !important;
+}

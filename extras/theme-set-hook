@@ -1,0 +1,184 @@
+#!/bin/bash
+# Omarchy theme-set hook installed by the Glass/Tahoe extras/install.sh.
+#
+# 1. Hyprland: Omarchy drops top-level *.lua from themes installed from a git
+#    repo, so when the active theme ships extras/hyprland.lua this copies it
+#    over Omarchy's generated current/theme/hyprland.lua and reloads Hyprland.
+# 2. Zen Browser: when the active theme ships zen/zen-userChrome.css this
+#    installs it as chrome/userChrome.css in every opened Zen profile and
+#    enables toolkit.legacyUserProfileCustomizations.stylesheets in user.js.
+#    When the active theme has no Zen CSS, the previous profile look is
+#    restored from the backup taken the first time the theme was applied.
+#
+# Run with --restore to undo both for the active theme (used by uninstall.sh).
+
+set -u
+
+MARKER="omarchy-zen-theme"
+PREF_PLAIN='user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+PREF_LINE="$PREF_PLAIN // $MARKER"
+HOOK_MARKER="omarchy-theme-extras"
+
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+STATE_ROOT="$STATE_HOME/omarchy-theme-extras"
+CURRENT="${OMARCHY_THEME_EXTRAS_DIR:-$STATE_HOME/omarchy/current/theme}"
+SLUG="$(cat "$STATE_HOME/omarchy/current/theme.name" 2>/dev/null || true)"
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/omarchy-theme-extras.lock"
+
+RESTORE=0
+[[ ${1:-} == "--restore" ]] && RESTORE=1
+
+exec 9>"$LOCK"
+flock 9
+
+hyprland_changed=0
+zen_changed=0
+
+restore_hyprland() {
+  [[ -n $SLUG ]] || return 0
+  local target="$CURRENT/hyprland.lua"
+  local base="$STATE_ROOT/$SLUG/hyprland.lua.base"
+  [[ -f $target && -f $base ]] || return 0
+  grep -qF -- "-- $HOOK_MARKER: " "$target" || return 0
+  local tmp
+  tmp=$(mktemp "$CURRENT/.hyprland.lua.XXXXXX") || return 1
+  if cp "$base" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$target"; then
+    rm -f "$base"
+    rmdir "$STATE_ROOT/$SLUG" 2>/dev/null || true
+    rmdir "$STATE_ROOT" 2>/dev/null || true
+    hyprland_changed=1
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+apply_hyprland() {
+  local src="$CURRENT/extras/hyprland.lua"
+  [[ -f $src && ! -L $src ]] || return 0
+  grep -qF -- "-- $HOOK_MARKER: " "$src" || return 0
+  local target="$CURRENT/hyprland.lua"
+  if [[ -f $target ]] && cmp -s "$src" "$target"; then
+    return 0
+  fi
+  if [[ ! -f $target ]] || ! grep -qF -- "-- $HOOK_MARKER: " "$target"; then
+    if [[ -f $target && -n $SLUG ]]; then
+      mkdir -p "$STATE_ROOT/$SLUG" || return 1
+      cp -p "$target" "$STATE_ROOT/$SLUG/hyprland.lua.base" || return 1
+    fi
+  fi
+  local tmp
+  tmp=$(mktemp "$CURRENT/.hyprland.lua.XXXXXX") || return 1
+  if cp "$src" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$target"; then
+    hyprland_changed=1
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+zen_profiles() {
+  local base path
+  for base in "$HOME/.zen" "$HOME/.config/zen" "$HOME/.var/app/app.zen_browser.zen/.zen" "${XDG_DATA_HOME:-$HOME/.local/share}/zen"; do
+    [[ -f $base/profiles.ini ]] || continue
+    while IFS= read -r path; do
+      path="${path%$'\r'}"
+      [[ -n $path ]] || continue
+      [[ $path == /* ]] || path="$base/$path"
+      [[ -d $path && -f $path/prefs.js ]] || continue
+      printf '%s\n' "$path"
+    done < <(sed -n 's/^Path=//p' "$base/profiles.ini")
+  done
+}
+
+apply_zen() {
+  local css="$CURRENT/zen/zen-userChrome.css"
+  [[ -f $css && ! -L $css ]] || return 0
+  local profile chrome_dir css_file backup tmp
+  while IFS= read -r profile; do
+    [[ -n $profile ]] || continue
+    chrome_dir="$profile/chrome"
+    css_file="$chrome_dir/userChrome.css"
+    backup="$chrome_dir/userChrome.css.$MARKER-backup"
+    mkdir -p "$chrome_dir" || continue
+    if [[ -f $css_file ]] && ! grep -qF "/* $MARKER: " "$css_file" && [[ ! -e $backup ]]; then
+      cp -p "$css_file" "$backup" || continue
+    fi
+    if ! cmp -s "$css" "$css_file"; then
+      tmp=$(mktemp "$chrome_dir/.userChrome.css.XXXXXX") || continue
+      if cp "$css" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$css_file"; then
+        zen_changed=1
+      else
+        rm -f "$tmp"
+      fi
+    fi
+    if [[ ! -f $profile/user.js ]] || ! grep -qF "$PREF_PLAIN" "$profile/user.js"; then
+      if [[ -s $profile/user.js && -n $(tail -c 1 "$profile/user.js" 2>/dev/null) ]]; then
+        printf '\n' >> "$profile/user.js"
+      fi
+      printf '%s\n' "$PREF_LINE" >> "$profile/user.js"
+      zen_changed=1
+    fi
+  done < <(zen_profiles)
+}
+
+restore_zen() {
+  local profile chrome_dir css_file backup tmp
+  while IFS= read -r profile; do
+    [[ -n $profile ]] || continue
+    chrome_dir="$profile/chrome"
+    css_file="$chrome_dir/userChrome.css"
+    backup="$chrome_dir/userChrome.css.$MARKER-backup"
+    if [[ -f $css_file ]] && grep -qF "/* $MARKER: " "$css_file"; then
+      if [[ -f $backup ]]; then
+        mv -f "$backup" "$css_file" && zen_changed=1
+      else
+        rm -f "$css_file" && zen_changed=1
+      fi
+    fi
+    if [[ -f $profile/user.js ]] && grep -qF "// $MARKER" "$profile/user.js"; then
+      tmp=$(mktemp "$profile/.user.js.XXXXXX") || continue
+      grep -vF "// $MARKER" "$profile/user.js" > "$tmp" || true
+      if [[ -s $tmp ]]; then
+        chmod --reference="$profile/user.js" "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$profile/user.js" && zen_changed=1
+      else
+        rm -f "$tmp" "$profile/user.js" && zen_changed=1
+      fi
+    fi
+  done < <(zen_profiles)
+}
+
+notify_zen() {
+  (( zen_changed )) || return 0
+  pgrep -x zen-bin >/dev/null 2>&1 || pgrep -x zen >/dev/null 2>&1 || return 0
+  command -v omarchy-notification-send >/dev/null 2>&1 || return 0
+  if (( RESTORE )); then
+    omarchy-notification-send -u low "Zen Browser theme removed" "Restart Zen to restore the previous look." >/dev/null 2>&1 || true
+  else
+    omarchy-notification-send -u normal "Zen Browser theme updated" "Restart Zen to apply the new look." >/dev/null 2>&1 || true
+  fi
+}
+
+if (( RESTORE )); then
+  restore_hyprland || true
+  restore_zen || true
+else
+  apply_hyprland || true
+  if [[ -f $CURRENT/zen/zen-userChrome.css && ! -L $CURRENT/zen/zen-userChrome.css ]]; then
+    apply_zen || true
+  else
+    restore_zen || true
+  fi
+fi
+
+if (( hyprland_changed )); then
+  if command -v omarchy-restart-hyprctl >/dev/null 2>&1; then
+    omarchy-restart-hyprctl >/dev/null 2>&1 || true
+  else
+    hyprctl reload >/dev/null 2>&1 || true
+  fi
+fi
+
+notify_zen
+exit 0
